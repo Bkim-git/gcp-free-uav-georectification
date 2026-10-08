@@ -67,14 +67,27 @@ def video_info(video_path):
 
 
 def frame_plan(video_path, sample_fps=None, max_frames=None):
-    """Source frame indices to decode for the requested sampling rate, and the resulting rate."""
+    """Source frame indices to decode at the requested sampling rate, and their times (s)."""
     info = video_info(video_path)
     step = 1.0 if (sample_fps is None or sample_fps >= info["fps"]) else info["fps"] / sample_fps
     idx = np.unique(np.round(np.arange(0, info["n_frames"], step)).astype(int))
-    idx = idx[idx < info["n_frames"]]
-    if max_frames is not None:
-        idx = idx[:max_frames]
-    return idx, info["fps"] / step
+    idx = idx[idx < info["n_frames"]][:max_frames]
+    return idx, idx / info["fps"]
+
+
+def load_flight(video_path, gcps_csv, epsg, sample_fps=None, max_frames=None):
+    """Frame indices, times, telemetry (n, 9) and GCPs, with X/Y shifted to a local origin.
+
+    Returns (idx, times, tele, gcps, shift); add `shift` back to recover CRS coordinates.
+    """
+    from pyproj import Transformer
+    idx, times = frame_plan(video_path, sample_fps, max_frames)
+    tf = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+    tele = load_telemetry(video_path, times, tf.transform)
+    gcps = load_gcps_csv(gcps_csv)
+    shift = np.floor(tele[:, :2].min(0))
+    tele[:, :2] -= shift
+    return idx, times, tele, gcps - shift, shift
 
 
 def iter_frames(video_path, indices):
@@ -129,10 +142,8 @@ def save_pixels_csv(path, px):
 
 
 def write_extents_csv(path, extents):
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("frame,xmin,xmax,ymin,ymax\n")
-        for i, e in enumerate(extents):
-            f.write(f"{i}," + ",".join(f"{v:.4f}" for v in e) + "\n")
+    np.savetxt(path, np.column_stack([np.arange(len(extents)), extents]), delimiter=",", comments="",
+               fmt=["%d"] + ["%.4f"] * 4, header="frame,xmin,xmax,ymin,ymax")
 
 
 def write_telemetry_csv(path, times_s, tele):

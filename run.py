@@ -1,20 +1,19 @@
 """Georectify a UAV video from onboard telemetry, after calibrating a constant pose bias on the first frame.
 
-Outputs (OUTPUT_DIR): bias.json, frames/frame_NNNNN.png (+ .pgw world files, north-up),
+Outputs (OUTPUT_DIR): pbr.json, frames/frame_NNNNN.png (+ .pgw world files, north-up),
 extents.csv, telemetry.csv, preview.mp4.
 """
 import json
 import os
 import sys
-import time
+from itertools import chain
 
 import cv2
 import numpy as np
-from pyproj import Transformer
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.getcwd())
-from uav_pose_georect import bias, io, pbr, picker  # noqa: E402
+from uav_pose_georect import io, pbr, picker  # noqa: E402
 
 VIDEO = "example/clip.mov"
 GCPS_CSV = "example/gcps.csv"            # id,X,Y[,Z] in a metric CRS
@@ -33,57 +32,37 @@ PREVIEW_MAX_DIM = 1200
 
 def main():
     os.makedirs(os.path.join(OUTPUT_DIR, "frames"), exist_ok=True)
-    idx, fps = io.frame_plan(VIDEO, SAMPLE_FPS, MAX_FRAMES)
-    times = idx / io.video_info(VIDEO)["fps"]
-    tf = Transformer.from_crs("EPSG:4326", f"EPSG:{EPSG}", always_xy=True)
-    tele = io.load_telemetry(VIDEO, times, tf.transform)
-    gcps = io.load_gcps_csv(GCPS_CSV)
-    shift = np.floor(tele[:, :2].min(0))     # local origin keeps the homography well conditioned
-    tele[:, :2] -= shift
-    gcps -= shift
-    print(f"[setup] {len(idx)} frames @ {fps:.2f} Hz, {len(gcps)} GCPs")
-
+    idx, times, tele, gcps, shift = io.load_flight(VIDEO, GCPS_CSV, EPSG, SAMPLE_FPS, MAX_FRAMES)
     frames = io.iter_frames(VIDEO, idx)
     first = next(frames)
     H, W = first.shape[:2]
-    if os.path.exists(GCP_PIXELS_CSV):
-        px = io.load_pixels_csv(GCP_PIXELS_CSV)
-    else:
-        px = picker.pick_gcps(first, len(gcps))
-        io.save_pixels_csv(GCP_PIXELS_CSV, px)
-    fit = bias.estimate_delta(gcps, px, tele[0], FX, FY, (W, H), LEVER)
+    px = picker.load_or_pick(GCP_PIXELS_CSV, first, len(gcps))
+    fit = pbr.estimate_delta(gcps, px, tele[0], FX, FY, (W, H), LEVER)
     delta = fit["delta"]
-    print(f"[bias] frame 0 fit on {fit['n_pts']} GCPs, RMS {fit['rms']:.3f} m")
-    print("[bias] delta = ({:+.2f}, {:+.2f}, {:+.2f}) m, ({:+.2f}, {:+.2f}, {:+.2f}) deg".format(
-        *delta[:3], *np.rad2deg(delta[3:])))
-    with open(os.path.join(OUTPUT_DIR, "bias.json"), "w", encoding="utf-8") as f:
-        json.dump(dict(delta_m_rad=dict(zip(bias.DELTA_NAMES, delta.tolist())),
-                       delta_m_deg=dict(zip(bias.DELTA_NAMES, np.r_[delta[:3], np.rad2deg(delta[3:])].tolist())),
+    print("[bias] delta = ({:+.2f}, {:+.2f}, {:+.2f}) m, ({:+.2f}, {:+.2f}, {:+.2f}) deg, RMS {:.3f} m on {} GCPs".format(
+        *delta[:3], *np.rad2deg(delta[3:]), fit["rms"], fit["n_pts"]))
+    with open(os.path.join(OUTPUT_DIR, "pbr.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(delta_m_rad=dict(zip(pbr.DELTA_NAMES, delta.tolist())),
+                       delta_m_deg=dict(zip(pbr.DELTA_NAMES, np.r_[delta[:3], np.rad2deg(delta[3:])].tolist())),
                        rms_m=fit["rms"], n_gcps=fit["n_pts"], fx=FX, fy=FY, lever=list(LEVER),
                        image_size=[W, H], epsg=EPSG), f, indent=2)
 
     extents = []
-    t0 = time.time()
-    for i, frame in enumerate(_chain(first, frames)):
-        ortho, ext, gsd = bias.orthorectify_corrected(frame, tele[i], delta, FX, FY, GSD, MAX_DIM, LEVER)
-        ext = (ext[0] + shift[0], ext[1] + shift[0], ext[2] + shift[1], ext[3] + shift[1])
+    for i, frame in enumerate(chain([first], frames)):
+        ortho, ext, gsd = pbr.orthorectify_corrected(frame, tele[i], delta, FX, FY, GSD, MAX_DIM, LEVER)
+        ext = np.asarray(ext) + shift[[0, 0, 1, 1]]
         extents.append(ext)
         stem = os.path.join(OUTPUT_DIR, "frames", f"frame_{i:05d}")
         cv2.imwrite(stem + ".png", cv2.flip(ortho, 0))
         with open(stem + ".pgw", "w") as f:
             f.write(f"{gsd:.6f}\n0\n0\n{-gsd:.6f}\n{ext[0] + gsd / 2:.4f}\n{ext[3] - gsd / 2:.4f}\n")
         print(f"\r[ortho] {i + 1}/{len(idx)}  {ortho.shape[1]}x{ortho.shape[0]} px @ {gsd:.3f} m", end="")
-    print(f"  [{time.time() - t0:.0f} s]")
+    print()
 
     io.write_extents_csv(os.path.join(OUTPUT_DIR, "extents.csv"), extents)
     io.write_telemetry_csv(os.path.join(OUTPUT_DIR, "telemetry.csv"), times, tele + np.r_[shift, np.zeros(7)])
     write_preview(os.path.join(OUTPUT_DIR, "frames"), extents, os.path.join(OUTPUT_DIR, "preview.mp4"))
     print(f"[done] outputs in {OUTPUT_DIR}")
-
-
-def _chain(first, rest):
-    yield first
-    yield from rest
 
 
 def write_preview(frame_dir, extents, path):

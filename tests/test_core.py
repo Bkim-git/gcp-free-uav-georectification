@@ -5,7 +5,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from uav_pose_georect import pbr, bias, cbr, metrics, io  # noqa: E402
+from uav_pose_georect import pbr, cbr, io  # noqa: E402
+from evaluate import frame_stats  # noqa: E402
 
 RNG = np.random.default_rng(0)
 FX = FY = 2237.4
@@ -42,8 +43,8 @@ def test_lever_arm_moves_camera_centre():
 
 def test_estimate_delta_recovers_injected_bias():
     delta_true = np.array([-3.0, -4.3, -2.6, np.deg2rad(-2.7), np.deg2rad(2.3), np.deg2rad(2.0)])
-    px = pixels_from_world(WORLD, bias.apply_delta(POSE, delta_true), pbr.DEFAULT_LEVER)
-    fit = bias.estimate_delta(WORLD, px, POSE, FX, FY, IMAGE_SIZE)
+    px = pixels_from_world(WORLD, pbr.apply_delta(POSE, delta_true), pbr.DEFAULT_LEVER)
+    fit = pbr.estimate_delta(WORLD, px, POSE, FX, FY, IMAGE_SIZE)
     assert np.allclose(fit["delta"], delta_true, atol=1e-4), fit["delta"] - delta_true
     assert fit["rms"] < 1e-6
     assert fit["n_pts"] == 9
@@ -52,9 +53,9 @@ def test_estimate_delta_recovers_injected_bias():
 def test_estimate_delta_pooled_frames():
     delta_true = np.array([1.0, -2.0, 0.5, 0.01, -0.02, 0.03])
     poses = np.stack([POSE, POSE + np.r_[2, 1, -3, 0.05, 0, 0.1, 0, 0, 0]])
-    px = np.stack([pixels_from_world(WORLD, bias.apply_delta(p, delta_true), pbr.DEFAULT_LEVER)
+    px = np.stack([pixels_from_world(WORLD, pbr.apply_delta(p, delta_true), pbr.DEFAULT_LEVER)
                    for p in poses])
-    fit = bias.estimate_delta(WORLD, px, poses, FX, FY, IMAGE_SIZE)
+    fit = pbr.estimate_delta(WORLD, px, poses, FX, FY, IMAGE_SIZE)
     assert np.allclose(fit["delta"], delta_true, atol=1e-4)
     assert fit["n_pts"] == 18
 
@@ -83,7 +84,7 @@ def test_tracker_follows_shifted_image():
 
 
 def test_metrics_frame_stats():
-    s = metrics.frame_stats(np.array([[1.0, 0.0], [0.0, 1.0]]), np.zeros((2, 2)))
+    s = frame_stats(np.array([[1.0, 0.0], [0.0, 1.0]]), np.zeros((2, 2)))
     assert s["n"] == 2 and np.isclose(s["mean_euclid"], 1.0) and np.isclose(s["bias_x"], 0.5)
 
 

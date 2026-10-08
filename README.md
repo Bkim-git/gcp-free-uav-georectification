@@ -76,7 +76,7 @@ is `Z = 0` at take-off level.
 
 | File | Content |
 |---|---|
-| `bias.json` | fitted offset (m and rad/deg), fit RMS, settings |
+| `pbr.json` | fitted offset (m and rad/deg), fit RMS, settings |
 | `frames/frame_NNNNN.png` + `.pgw` | north-up rectified rasters with ESRI world files (open directly in QGIS) |
 | `extents.csv` | per-frame `xmin,xmax,ymin,ymax` in the GCP CRS |
 | `telemetry.csv` | per-frame telemetry used (projected, interpolated) |
@@ -89,12 +89,12 @@ is `Z = 0` at take-off level.
 ## API
 
 ```python
-from uav_pose_georect import pbr, bias, cbr, io
+from uav_pose_georect import pbr, cbr, io
 
 pose = tele[i]                                   # [X, Y, Z, gp, gr, gy, fp, fr, fy], m and rad
-fit = bias.estimate_delta(gcps_world, gcps_px, tele[0], fx, fy, (W, H))
-ortho, extent, gsd = bias.orthorectify_corrected(frame, pose, fit["delta"], fx, fy, gsd=0.05)
-xy = bias.project_corrected(pixels, pose, fit["delta"], fx, fy, (W, H))
+fit = pbr.estimate_delta(gcps_world, gcps_px, tele[0], fx, fy, (W, H))
+ortho, extent, gsd = pbr.orthorectify_corrected(frame, pose, fit["delta"], fx, fy, gsd=0.05)
+xy = pbr.project_corrected(pixels, pose, fit["delta"], fx, fy, (W, H))
 
 ortho, extent, gsd = pbr.orthorectify(frame, pose, fx, fy, gsd=0.05)      # uncalibrated baseline
 ortho, extent, gsd = cbr.orthorectify(frame, gcps_px, gcps_world, gsd=0.05)  # GCP homography
