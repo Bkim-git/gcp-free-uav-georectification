@@ -10,7 +10,6 @@ MAX_VIEW_PX = 1600
 
 
 def load_or_pick(csv_path, image, n_points):
-    """Load picks from csv_path, or pick them interactively and save."""
     if os.path.exists(csv_path):
         return load_pixels_csv(csv_path)
     px = pick_gcps(image, n_points)

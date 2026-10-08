@@ -1,8 +1,4 @@
-"""Track GCPs through the video and compare georectification accuracy:
-CbR (in-sample and leave-one-out), PbR baseline, single-frame bias calibration, flight-pooled calibration.
-
-Outputs (OUTPUT_DIR): gcp_tracks.npy, accuracy_<method>.csv, summary.csv, fig_error.png.
-"""
+"""GCP tracking and accuracy of CbR, PbR, and bias-calibrated PbR."""
 import os
 import sys
 
@@ -78,7 +74,6 @@ def main():
 
 
 def _loo(px, gcps, image_size):
-    """Project each in-frame GCP with a homography fitted on the other in-frame GCPs."""
     ok = np.where(cbr.in_frame(px, image_size))[0]
     return np.array([cbr.project_pixels_to_world(px[[i]], px[ok != i], gcps[ok != i], image_size)[0] for i in ok])
 
@@ -109,7 +104,6 @@ def write_csv(path, stats_list, times=None):
 
 
 def summarize(stats_list):
-    """Flight-mean of mean_euclid, plus median and max over frames (NaN frames ignored)."""
     e = np.array([s["mean_euclid"] for s in stats_list], float)
     e = e[np.isfinite(e)]
     return dict(n_frames=len(e), mean=e.mean(), median=np.median(e), max=e.max())

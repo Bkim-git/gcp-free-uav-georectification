@@ -23,10 +23,7 @@ def in_frame(px, image_size):
 
 
 class GcpTracker:
-    """Frame-by-frame GCP tracker: LK forward-backward check, RANSAC homography rescue, NCC refinement.
-
-    World coordinates should be in a local origin (metres), not raw UTM.
-    """
+    """LK forward-backward tracking with RANSAC homography rescue; world coords in a local origin (m)."""
 
     def __init__(self, image0, px0, gcps_world=None):
         self.prev = _gray(image0)

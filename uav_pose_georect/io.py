@@ -28,7 +28,6 @@ def ffmpeg_binary():
 
 
 def extract_srt(video_path):
-    """Return the embedded subtitle stream of a DJI video as SRT text."""
     res = subprocess.run([ffmpeg_binary(), "-i", video_path, "-map", "0:s:0", "-c:s", "srt", "-f", "srt", "-"],
                          capture_output=True)
     if res.returncode != 0 or not res.stdout:
@@ -67,7 +66,6 @@ def video_info(video_path):
 
 
 def frame_plan(video_path, sample_fps=None, max_frames=None):
-    """Source frame indices to decode at the requested sampling rate, and their times (s)."""
     info = video_info(video_path)
     step = 1.0 if (sample_fps is None or sample_fps >= info["fps"]) else info["fps"] / sample_fps
     idx = np.unique(np.round(np.arange(0, info["n_frames"], step)).astype(int))
@@ -76,10 +74,7 @@ def frame_plan(video_path, sample_fps=None, max_frames=None):
 
 
 def load_flight(video_path, gcps_csv, epsg, sample_fps=None, max_frames=None):
-    """Frame indices, times, telemetry (n, 9) and GCPs, with X/Y shifted to a local origin.
-
-    Returns (idx, times, tele, gcps, shift); add `shift` back to recover CRS coordinates.
-    """
+    """Returns (idx, times_s, tele (n, 9), gcps, shift); X/Y are shifted by `shift` to a local origin."""
     from pyproj import Transformer
     idx, times = frame_plan(video_path, sample_fps, max_frames)
     tf = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
@@ -91,7 +86,6 @@ def load_flight(video_path, gcps_csv, epsg, sample_fps=None, max_frames=None):
 
 
 def iter_frames(video_path, indices):
-    """Yield BGR frames at the given sorted source indices, decoding sequentially."""
     cap = cv2.VideoCapture(video_path)
     wanted = set(int(i) for i in indices)
     last = max(wanted)
@@ -122,7 +116,6 @@ def load_telemetry_csv(path, times_s):
 
 
 def load_gcps_csv(path):
-    """GCP world coordinates (N, 2) from a CSV with header columns id, X, Y[, Z] (metric CRS)."""
     a = np.genfromtxt(path, delimiter=",", names=True, dtype=None, encoding="utf-8")
     names = {n.lower(): n for n in a.dtype.names}
     x = next(names[k] for k in ("x", "easting", "e") if k in names)

@@ -1,8 +1,4 @@
-"""Georectify a UAV video from onboard telemetry, after calibrating a constant pose bias on the first frame.
-
-Outputs (OUTPUT_DIR): pbr.json, frames/frame_NNNNN.png (+ .pgw world files, north-up),
-extents.csv, telemetry.csv, preview.mp4.
-"""
+"""Georectify a UAV video from telemetry after a single-frame pose-bias calibration."""
 import json
 import os
 import sys
@@ -17,15 +13,15 @@ from uav_pose_georect import io, pbr, picker  # noqa: E402
 
 VIDEO = "example/clip.mov"
 GCPS_CSV = "example/gcps.csv"            # id,X,Y[,Z] in a metric CRS
-GCP_PIXELS_CSV = "example/gcps_px_frame0.csv"  # id,u,v on the first decoded frame; picked interactively if missing
+GCP_PIXELS_CSV = "example/gcps_px_frame0.csv"  # picked interactively if missing
 OUTPUT_DIR = "output/run"
-EPSG = 32652                             # CRS of GCPS_CSV; telemetry lon/lat is projected into it
+EPSG = 32652                             # CRS of GCPS_CSV
 FX = FY = 2237.4                         # focal length (px) of the dewarped video stream
-LEVER = pbr.DEFAULT_LEVER                # antenna-to-camera lever arm (body NED, m); (0, 0, 0) disables
-SAMPLE_FPS = 2                           # decoded frame rate
+LEVER = pbr.DEFAULT_LEVER                # body (forward, right, down) m; (0, 0, 0) disables
+SAMPLE_FPS = 2
 MAX_FRAMES = None
-GSD = 0.05                               # requested ground sampling distance (m/px)
-MAX_DIM = 3000                           # raster size cap; GSD is coarsened when exceeded
+GSD = 0.05                               # m/px
+MAX_DIM = 3000                           # raster size cap; GSD coarsens beyond it
 PREVIEW_FPS = 10
 PREVIEW_MAX_DIM = 1200
 
@@ -66,7 +62,6 @@ def main():
 
 
 def write_preview(frame_dir, extents, path):
-    """Paste every north-up raster onto a common canvas and write an MP4."""
     e = np.asarray(extents)
     xmin, xmax, ymin, ymax = e[:, 0].min(), e[:, 1].max(), e[:, 2].min(), e[:, 3].max()
     gsd = max(xmax - xmin, ymax - ymin) / PREVIEW_MAX_DIM
