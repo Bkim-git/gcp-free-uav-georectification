@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from .pbr import apply_homography, warp_to_ground
+from .pbr import apply_homography
 
 LK = dict(winSize=(31, 31), maxLevel=4, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01))
 FB_THRESHOLD_PX = 5.0        # forward-backward LK consistency
@@ -34,12 +34,10 @@ class GcpTracker:
 
     @staticmethod
     def _patch(gray, x, y, half=TEMPLATE_HALF):
-        H, W = gray.shape
         x, y = int(round(x)), int(round(y))
         return gray[max(0, y - half):y + half + 1, max(0, x - half):x + half + 1].copy()
 
     def _refine(self, gray, template, cx, cy):
-        H, W = gray.shape
         x0, y0 = max(0, int(cx) - SEARCH_HALF), max(0, int(cy) - SEARCH_HALF)
         search = gray[y0:int(cy) + SEARCH_HALF + 1, x0:int(cx) + SEARCH_HALF + 1]
         th, tw = template.shape
@@ -98,8 +96,3 @@ def fit_homography(gcps_px, gcps_world, image_size):
 
 def project_pixels_to_world(pixels, gcps_px, gcps_world, image_size):
     return apply_homography(fit_homography(gcps_px, gcps_world, image_size), pixels)
-
-
-def orthorectify(image, gcps_px, gcps_world, gsd, max_dim=3000):
-    H_img, W_img = image.shape[:2]
-    return warp_to_ground(image, fit_homography(gcps_px, gcps_world, (W_img, H_img)), gsd, max_dim)

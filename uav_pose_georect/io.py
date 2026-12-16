@@ -1,5 +1,4 @@
 """Video frames, DJI SRT telemetry, and CSV helpers."""
-import os
 import re
 import shutil
 import subprocess
@@ -107,7 +106,7 @@ def load_telemetry(video_path, times_s, crs_transformer=None):
 
 
 def load_telemetry_csv(path, times_s):
-    """Fallback for non-DJI footage. Columns: time_s,X,Y,Z,gp_deg,gr_deg,gy_deg[,fp_deg,fr_deg,fy_deg]."""
+    """Columns: time_s,X,Y,Z,gp_deg,gr_deg,gy_deg[,fp_deg,fr_deg,fy_deg]; interpolated to times_s (n, 6 or 9)."""
     a = np.genfromtxt(path, delimiter=",", names=True)
     cols = [c for c in a.dtype.names if c != "time_s"]
     data = np.column_stack([a[c] for c in cols]).astype(float)

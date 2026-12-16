@@ -1,4 +1,4 @@
-"""GCP tracking and accuracy of CbR, PbR, and bias-calibrated PbR."""
+"""Accuracy of CbR, PbR, and calibrated PbR at the GCPs."""
 import os
 import sys
 
@@ -9,104 +9,85 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.getcwd())
 from uav_pose_georect import cbr, io, pbr, picker  # noqa: E402
 
-VIDEO = "example/clip.mov"
+TELEMETRY_CSV = "example/telemetry.csv"  # one row per video frame
 GCPS_CSV = "example/gcps.csv"
+TRACKS_NPY = "example/gcp_tracks.npy"    # tracked from VIDEO if missing
+VIDEO = "example/flight.mov"
 GCP_PIXELS_CSV = "example/gcps_px_frame0.csv"
 OUTPUT_DIR = "output/evaluate"
-EPSG = 32652
+IMAGE_SIZE = (3840, 2160)
 FX = FY = 2237.4
 LEVER = pbr.DEFAULT_LEVER
-SAMPLE_FPS = 4                           # keep inter-frame motion small for the tracker
-MAX_FRAMES = None
+CALIB_FRAME = 0
 
 
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
-    idx, times, tele, gcps, _ = io.load_flight(VIDEO, GCPS_CSV, EPSG, SAMPLE_FPS, MAX_FRAMES)
-    frames = io.iter_frames(VIDEO, idx)
-    first = next(frames)
-    H, W = first.shape[:2]
-    tracker = cbr.GcpTracker(first, picker.load_or_pick(GCP_PIXELS_CSV, first, len(gcps)), gcps)
-    tracks = [tracker.px.copy()]
-    for i, frame in enumerate(frames, 2):
-        tracks.append(tracker.update(frame))
-        print(f"\r[track] {i}/{len(idx)}", end="")
-    tracks = np.asarray(tracks)
-    np.save(os.path.join(OUTPUT_DIR, "gcp_tracks.npy"), tracks)
-    print()
+    times = np.genfromtxt(TELEMETRY_CSV, delimiter=",", skip_header=1, usecols=0)
+    tele = io.load_telemetry_csv(TELEMETRY_CSV, times)
+    shift = np.floor(tele[:, :2].min(0))
+    tele[:, :2] -= shift
+    gcps = io.load_gcps_csv(GCPS_CSV) - shift
+    if not os.path.exists(TRACKS_NPY):
+        np.save(TRACKS_NPY, track(gcps, len(tele)))
+    tracks = np.load(TRACKS_NPY).astype(float)
 
-    fit1 = pbr.estimate_delta(gcps, tracks[0], tele[0], FX, FY, (W, H), LEVER)
-    fit_all = pbr.estimate_delta(gcps, tracks, tele, FX, FY, (W, H), LEVER)
-    print("[bias] single-frame delta = ({:+.2f}, {:+.2f}, {:+.2f}) m, ({:+.2f}, {:+.2f}, {:+.2f}) deg, RMS {:.3f} m".format(
-        *fit1["delta"][:3], *np.rad2deg(fit1["delta"][3:]), fit1["rms"]))
-
+    d1 = pbr.estimate_delta(gcps, tracks[CALIB_FRAME], tele[CALIB_FRAME], FX, FY, IMAGE_SIZE, LEVER)["delta"]
+    d_all = pbr.estimate_delta(gcps, tracks, tele, FX, FY, IMAGE_SIZE, LEVER)["delta"]
     methods = {
-        "cbr": ("CbR (in-sample)", lambda f, px: cbr.project_pixels_to_world(px, tracks[f], gcps, (W, H))),
-        "cbr_loo": ("CbR (leave-one-out)", lambda f, px: _loo(tracks[f], gcps, (W, H))),
-        "pbr": ("PbR baseline", lambda f, px: pbr.project_pixels_to_world(px, tele[f], FX, FY, (W, H), LEVER)),
-        "p2": ("PbR + single-frame bias", lambda f, px: pbr.project_corrected(px, tele[f], fit1["delta"], FX, FY, (W, H), LEVER)),
-        "p3": ("PbR + flight-pooled bias", lambda f, px: pbr.project_corrected(px, tele[f], fit_all["delta"], FX, FY, (W, H), LEVER)),
+        "CbR": lambda f, px: cbr.project_pixels_to_world(px, tracks[f], gcps, IMAGE_SIZE),
+        "CbR (leave-one-out)": lambda f, px: _loo(tracks[f], gcps),
+        "PbR": lambda f, px: pbr.project_pixels_to_world(px, tele[f], FX, FY, IMAGE_SIZE, LEVER),
+        "PbR + single-frame calibration": lambda f, px: pbr.project_corrected(px, tele[f], d1, FX, FY, IMAGE_SIZE, LEVER),
+        "PbR + pooled calibration": lambda f, px: pbr.project_corrected(px, tele[f], d_all, FX, FY, IMAGE_SIZE, LEVER),
     }
     errors = {}
-    rows = ["method,n_frames,mean_m,median_m,max_m"]
-    print(f"\n{'method':28s} {'frames':>6s} {'mean':>7s} {'median':>7s} {'max':>7s}  (mean Euclidean error, m)")
-    for tag, (label, project) in methods.items():
-        stats = []
-        for f in range(len(tracks)):
-            ok = cbr.in_frame(tracks[f], (W, H))
-            stats.append(frame_stats(project(f, tracks[f][ok]), gcps[ok]) if ok.sum() >= 4 else nan_stats())
-        write_csv(os.path.join(OUTPUT_DIR, f"accuracy_{tag}.csv"), stats, times)
-        errors[label] = [s["mean_euclid"] for s in stats]
-        s = summarize(stats)
-        rows.append(f"{label},{s['n_frames']},{s['mean']:.3f},{s['median']:.3f},{s['max']:.3f}")
-        print(f"{label:28s} {s['n_frames']:6d} {s['mean']:7.3f} {s['median']:7.3f} {s['max']:7.3f}")
+    rows = ["method,mean_rms,bias_x,bias_y,std_x,std_y,p95,max"]
+    for label, project in methods.items():
+        res = residuals(project, tracks, gcps)
+        errors[label] = np.array([frame_rms(r) for r in res])
+        r = np.vstack(res)
+        e = np.hypot(r[:, 0], r[:, 1])
+        rows.append(f"{label},{np.nanmean(errors[label]):.3f},{r[:, 0].mean():+.3f},{r[:, 1].mean():+.3f},"
+                    f"{r[:, 0].std():.3f},{r[:, 1].std():.3f},{np.percentile(e, 95):.3f},{e.max():.3f}")
+    print("\n".join(rows))
     with open(os.path.join(OUTPUT_DIR, "summary.csv"), "w", encoding="utf-8") as f:
         f.write("\n".join(rows) + "\n")
+    np.savetxt(os.path.join(OUTPUT_DIR, "accuracy.csv"), np.column_stack([times, *errors.values()]), delimiter=",",
+               fmt="%.6f", comments="", header="time_s," + ",".join(errors))
 
     fig, ax = plt.subplots(figsize=(9, 4), constrained_layout=True)
     for label, e in errors.items():
         ax.plot(times, e, lw=1.2, label=label)
-    ax.set(yscale="log", xlabel="Time (s)", ylabel="Mean Euclidean error (m)")
+    ax.set(yscale="log", xlabel="Time (s)", ylabel="RMS error (m)")
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=8)
     fig.savefig(os.path.join(OUTPUT_DIR, "fig_error.png"), dpi=200)
-    print(f"[done] outputs in {OUTPUT_DIR}")
 
 
-def _loo(px, gcps, image_size):
-    ok = np.where(cbr.in_frame(px, image_size))[0]
-    return np.array([cbr.project_pixels_to_world(px[[i]], px[ok != i], gcps[ok != i], image_size)[0] for i in ok])
+def track(gcps, n_frames):
+    frames = io.iter_frames(VIDEO, range(n_frames))
+    first = next(frames)
+    tracker = cbr.GcpTracker(first, picker.load_or_pick(GCP_PIXELS_CSV, first, len(gcps)), gcps)
+    return np.asarray([tracker.px.copy()] + [tracker.update(frame) for frame in frames])
 
 
-STAT_NAMES = ("n", "bias_x", "bias_y", "std_x", "std_y", "rmsd_x", "rmsd_y",
-              "mean_euclid", "max_euclid", "drmsd")
+def _loo(px, gcps):
+    ok = np.where(cbr.in_frame(px, IMAGE_SIZE))[0]
+    return np.array([cbr.project_pixels_to_world(px[[i]], px[ok != i], gcps[ok != i], IMAGE_SIZE)[0] for i in ok])
 
 
-def frame_stats(predicted_xy, true_xy):
-    r = np.asarray(predicted_xy, float) - np.asarray(true_xy, float)[:, :2]
-    dx, dy = r[:, 0], r[:, 1]
-    e = np.hypot(dx, dy)
-    return dict(n=len(r), bias_x=dx.mean(), bias_y=dy.mean(), std_x=dx.std(), std_y=dy.std(),
-                rmsd_x=np.sqrt(np.mean(dx ** 2)), rmsd_y=np.sqrt(np.mean(dy ** 2)),
-                mean_euclid=e.mean(), max_euclid=e.max(), drmsd=np.hypot(dx.std(), dy.std()))
+def residuals(project, tracks, gcps):
+    """Predicted minus surveyed positions of the in-frame GCPs, one (n, 2) array per frame (empty below four GCPs)."""
+    out = []
+    for f, px in enumerate(tracks):
+        ok = cbr.in_frame(px, IMAGE_SIZE)
+        out.append(project(f, px[ok]) - gcps[ok] if ok.sum() >= 4 else np.empty((0, 2)))
+    return out
 
 
-def nan_stats():
-    return dict.fromkeys(STAT_NAMES, np.nan) | {"n": 0}
-
-
-def write_csv(path, stats_list, times=None):
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("frame,time_s," + ",".join(STAT_NAMES) + "\n")
-        for i, s in enumerate(stats_list):
-            t = i if times is None else times[i]
-            f.write(f"{i},{t:.3f}," + ",".join(f"{s[k]:.6f}" if k != "n" else str(s[k]) for k in STAT_NAMES) + "\n")
-
-
-def summarize(stats_list):
-    e = np.array([s["mean_euclid"] for s in stats_list], float)
-    e = e[np.isfinite(e)]
-    return dict(n_frames=len(e), mean=e.mean(), median=np.median(e), max=e.max())
+def frame_rms(r):
+    return np.sqrt(np.mean(np.sum(r ** 2, axis=1))) if len(r) else np.nan
 
 
 if __name__ == "__main__":

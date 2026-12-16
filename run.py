@@ -1,4 +1,4 @@
-"""Georectify a UAV video from telemetry after a single-frame pose-bias calibration."""
+"""Georectify a UAV video from telemetry after a single-frame pose-offset calibration."""
 import json
 import os
 import sys
@@ -11,14 +11,14 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.getcwd())
 from uav_pose_georect import io, pbr, picker  # noqa: E402
 
-VIDEO = "example/clip.mov"
+VIDEO = "example/flight.mov"
 GCPS_CSV = "example/gcps.csv"            # id,X,Y[,Z] in a metric CRS
 GCP_PIXELS_CSV = "example/gcps_px_frame0.csv"  # picked interactively if missing
 OUTPUT_DIR = "output/run"
 EPSG = 32652                             # CRS of GCPS_CSV
 FX = FY = 2237.4                         # focal length (px) of the dewarped video stream
 LEVER = pbr.DEFAULT_LEVER                # body (forward, right, down) m; (0, 0, 0) disables
-SAMPLE_FPS = 2
+SAMPLE_FPS = 1
 MAX_FRAMES = None
 GSD = 0.05                               # m/px
 MAX_DIM = 3000                           # raster size cap; GSD coarsens beyond it
@@ -35,7 +35,7 @@ def main():
     px = picker.load_or_pick(GCP_PIXELS_CSV, first, len(gcps))
     fit = pbr.estimate_delta(gcps, px, tele[0], FX, FY, (W, H), LEVER)
     delta = fit["delta"]
-    print("[bias] delta = ({:+.2f}, {:+.2f}, {:+.2f}) m, ({:+.2f}, {:+.2f}, {:+.2f}) deg, RMS {:.3f} m on {} GCPs".format(
+    print("[calibration] delta = ({:+.2f}, {:+.2f}, {:+.2f}) m, ({:+.2f}, {:+.2f}, {:+.2f}) deg, RMS {:.3f} m on {} GCPs".format(
         *delta[:3], *np.rad2deg(delta[3:]), fit["rms"], fit["n_pts"]))
     with open(os.path.join(OUTPUT_DIR, "pbr.json"), "w", encoding="utf-8") as f:
         json.dump(dict(delta_m_rad=dict(zip(pbr.DELTA_NAMES, delta.tolist())),

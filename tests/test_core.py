@@ -6,7 +6,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from uav_pose_georect import pbr, cbr, io  # noqa: E402
-from evaluate import frame_stats  # noqa: E402
+from evaluate import frame_rms  # noqa: E402
 
 RNG = np.random.default_rng(0)
 FX = FY = 2237.4
@@ -83,9 +83,9 @@ def test_tracker_follows_shifted_image():
     assert np.allclose(out, pts + [5, 3], atol=0.5), out - pts
 
 
-def test_metrics_frame_stats():
-    s = frame_stats(np.array([[1.0, 0.0], [0.0, 1.0]]), np.zeros((2, 2)))
-    assert s["n"] == 2 and np.isclose(s["mean_euclid"], 1.0) and np.isclose(s["bias_x"], 0.5)
+def test_frame_rms():
+    assert np.isclose(frame_rms(np.array([[3.0, 4.0], [0.0, 0.0]])), np.sqrt(12.5))
+    assert np.isnan(frame_rms(np.empty((0, 2))))
 
 
 SRT = """1
@@ -112,7 +112,7 @@ def test_parse_srt():
     assert np.isclose(data[1, 0], 126.912355)
 
 
-def test_pixels_csv_round_trip(tmp_path=None):
+def test_pixels_csv_round_trip():
     import tempfile
     path = os.path.join(tempfile.mkdtemp(), "px.csv")
     px = np.array([[1.5, 2.0], [3.0, 4.25]])

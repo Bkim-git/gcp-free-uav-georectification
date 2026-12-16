@@ -1,5 +1,5 @@
 """Pose-based rectification (PbR): image-to-ground homography from telemetry, plus a constant
-six-parameter pose-bias calibration (dX, dY, dZ, dpitch, droll, dyaw).
+six-parameter pose-offset calibration (dX, dY, dZ, dpitch, droll, dyaw).
 
 Frames: world ENU (X east, Y north, Z up); camera OpenCV (X right, Y down, Z forward).
 Pose row: [X, Y, Z, gimbal_pitch, gimbal_roll, gimbal_yaw, body_pitch, body_roll, body_yaw]
@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from scipy.optimize import least_squares
 
-# DJI P4 RTK antenna-to-camera lever arm in body NED (forward, right, down), metres.
+# DJI P4 RTK antenna-to-camera lever arm in the body frame (forward, right, down), metres.
 DEFAULT_LEVER = (0.036, 0.0, 0.192)
 
 

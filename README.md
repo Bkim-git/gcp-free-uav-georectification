@@ -1,54 +1,23 @@
-# gcp-free-uav-georectification
+# uav-pose-georect
 
-Pose-based (GCP-free) georectification of UAV video with a single-frame pose-bias calibration.
-
-Code for: B. Kim, Y. S. Park, J. Jeon, "Uncertainty Attribution and Bias Correction in Pose-Based UAV
-Georectification over Planar Water-Surface Analogues," *IEEE Geoscience and Remote Sensing Letters* (under review).
+Pose-based (GCP-free) georectification of UAV video, with a single-frame calibration of a constant pose offset and an accuracy evaluation against GCP-based rectification.
 
 ## Run
 
-```bash
+```
 pip install -r requirements.txt
-python run.py          # georectify example/clip.mov -> output/run/
-python evaluate.py     # CbR / PbR / calibrated accuracy -> output/evaluate/
-python tests/test_core.py
+python evaluate.py
+python run.py
 ```
 
-Settings are the constants at the top of each script. Delete `example/gcps_px_frame0.csv` to pick
-the GCPs interactively on the first frame.
+evaluate.py writes the accuracy at the GCPs to output/evaluate/. run.py writes the georectified frames to output/run/ and needs example/flight.mov. Settings are the constants at the top of each script.
 
-## Inputs
+## Data (example/)
 
-- Video: DJI `.mov`/`.mp4` with the telemetry subtitle stream (`RTK`/`GPS`, `H`, `F.PRY`, `G.PRY`). Needs ffmpeg (bundled via `imageio-ffmpeg`). Other platforms: `io.load_telemetry_csv`.
-- `gcps.csv`: `id,X,Y[,Z]` in a metric CRS (`EPSG` in the script).
-- `gcps_px_frame0.csv`: `id,u,v` on the first decoded frame.
-- `FX`, `FY`: focal length (px) of the dewarped stream. `LEVER`: antenna-to-camera offset (body forward, right, down, m).
+One flight of a DJI Phantom 4 RTK over a planar field with nine surveyed GCPs: 1,017 frames at 4 Hz, 3840 x 2160. Coordinates are EPSG:32652 (UTM 52N), m.
 
-## Outputs
-
-- `run.py`: `bias.json`, `frames/*.png` + `.pgw` (north-up, opens in QGIS), `extents.csv`, `telemetry.csv`, `preview.mp4`.
-- `evaluate.py`: `gcp_tracks.npy`, `accuracy_<method>.csv`, `summary.csv`, `fig_error.png`.
-
-## Example
-
-First 30 s of the flight in the paper (DJI Phantom 4 RTK, 3840 x 2160, re-encoded) with nine GCPs (UTM 52N).
-`run.py` gives the paper's offset: dX, dY, dZ = -3.0, -4.3, -2.6 m; dpitch, droll, dyaw = -2.7, +2.4, +2.0 deg.
-`evaluate.py` (mean Euclidean error, m):
-
-| Method | Mean | Median | Max |
-|---|---|---|---|
-| CbR (in-sample) | 0.03 | 0.03 | 0.03 |
-| CbR (leave-one-out) | 0.06 | 0.06 | 0.06 |
-| PbR baseline | 2.88 | 2.79 | 3.43 |
-| PbR + single-frame bias | 0.79 | 0.84 | 1.62 |
-| PbR + flight-pooled bias | 0.61 | 0.52 | 1.14 |
-
-Full-flight results are in the paper.
-
-## Conventions
-
-World ENU in a metric CRS (Z = 0 at take-off height); camera OpenCV (X right, Y down, Z forward);
-DJI gimbal pitch 0 = horizontal, -90 deg = nadir; yaw = compass heading. Angles are radians inside the package.
-Single horizontal ground plane; frame-level rasters only.
-
-MIT License.
+- flight.mov: the frames, with the 1 Hz telemetry as a subtitle stream. Provided as a separate file; place it in example/.
+- telemetry.csv: the telemetry interpolated to the frame times. Position, height above take-off, and gimbal (g) and body (f) pitch, roll, yaw in degrees. Gimbal pitch 0 is horizontal and -90 is nadir; yaw is the compass heading.
+- gcps.csv: surveyed coordinates of the GCPs.
+- gcp_tracks.npy: pixel positions of the GCPs in every frame, shape (1017, 9, 2), within 6 px of the target centre except GCP4 and GCP7 in frames 1002 to 1016 (26 to 46 px).
+- gcps_px_frame0.csv: pixel positions of the GCPs in the first frame.
