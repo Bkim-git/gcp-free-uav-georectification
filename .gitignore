@@ -2,4 +2,3 @@ __pycache__/
 *.pyc
 output/
 example/flight.mov
-*.egg-info/

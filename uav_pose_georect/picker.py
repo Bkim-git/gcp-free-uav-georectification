@@ -17,12 +17,12 @@ def load_or_pick(csv_path, image, n_points):
     return px
 
 
-def pick_gcps(image, n_points, labels=None):
+def pick_gcps(image, n_points):
     """Left-click n points in order; 'u' undoes; Enter confirms. Returns (n, 2) full-resolution pixels."""
     H, W = image.shape[:2]
     scale = min(1.0, MAX_VIEW_PX / max(H, W))
     disp = cv2.resize(image, (int(W * scale), int(H * scale)))
-    labels = labels or [f"GCP{i + 1}" for i in range(n_points)]
+    labels = [f"GCP{i + 1}" for i in range(n_points)]
     pts = []
     win = "Pick GCPs"
 

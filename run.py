@@ -22,13 +22,11 @@ SAMPLE_FPS = 1
 MAX_FRAMES = None
 GSD = 0.05                               # m/px
 MAX_DIM = 3000                           # raster size cap; GSD coarsens beyond it
-PREVIEW_FPS = 10
-PREVIEW_MAX_DIM = 1200
 
 
 def main():
     os.makedirs(os.path.join(OUTPUT_DIR, "frames"), exist_ok=True)
-    idx, times, tele, gcps, shift = io.load_flight(VIDEO, GCPS_CSV, EPSG, SAMPLE_FPS, MAX_FRAMES)
+    idx, _, tele, gcps, shift = io.load_flight(VIDEO, GCPS_CSV, EPSG, SAMPLE_FPS, MAX_FRAMES)
     frames = io.iter_frames(VIDEO, idx)
     first = next(frames)
     H, W = first.shape[:2]
@@ -43,38 +41,15 @@ def main():
                        rms_m=fit["rms"], n_gcps=fit["n_pts"], fx=FX, fy=FY, lever=list(LEVER),
                        image_size=[W, H], epsg=EPSG), f, indent=2)
 
-    extents = []
     for i, frame in enumerate(chain([first], frames)):
         ortho, ext, gsd = pbr.orthorectify_corrected(frame, tele[i], delta, FX, FY, GSD, MAX_DIM, LEVER)
         ext = np.asarray(ext) + shift[[0, 0, 1, 1]]
-        extents.append(ext)
         stem = os.path.join(OUTPUT_DIR, "frames", f"frame_{i:05d}")
         cv2.imwrite(stem + ".png", cv2.flip(ortho, 0))
         with open(stem + ".pgw", "w") as f:
             f.write(f"{gsd:.6f}\n0\n0\n{-gsd:.6f}\n{ext[0] + gsd / 2:.4f}\n{ext[3] - gsd / 2:.4f}\n")
         print(f"\r[ortho] {i + 1}/{len(idx)}  {ortho.shape[1]}x{ortho.shape[0]} px @ {gsd:.3f} m", end="")
-    print()
-
-    io.write_extents_csv(os.path.join(OUTPUT_DIR, "extents.csv"), extents)
-    io.write_telemetry_csv(os.path.join(OUTPUT_DIR, "telemetry.csv"), times, tele + np.r_[shift, np.zeros(7)])
-    write_preview(os.path.join(OUTPUT_DIR, "frames"), extents, os.path.join(OUTPUT_DIR, "preview.mp4"))
-    print(f"[done] outputs in {OUTPUT_DIR}")
-
-
-def write_preview(frame_dir, extents, path):
-    e = np.asarray(extents)
-    xmin, xmax, ymin, ymax = e[:, 0].min(), e[:, 1].max(), e[:, 2].min(), e[:, 3].max()
-    gsd = max(xmax - xmin, ymax - ymin) / PREVIEW_MAX_DIM
-    Wc, Hc = int((xmax - xmin) / gsd) + 1, int((ymax - ymin) / gsd) + 1
-    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), PREVIEW_FPS, (Wc, Hc))
-    for i, (x0, x1, y0, y1) in enumerate(extents):
-        img = cv2.imread(os.path.join(frame_dir, f"frame_{i:05d}.png"))
-        w, h = max(int((x1 - x0) / gsd), 1), max(int((y1 - y0) / gsd), 1)
-        canvas = np.zeros((Hc, Wc, 3), np.uint8)
-        c, r = int((x0 - xmin) / gsd), int((ymax - y1) / gsd)
-        canvas[r:r + h, c:c + w] = cv2.resize(img, (w, h))[:Hc - r, :Wc - c]
-        writer.write(canvas)
-    writer.release()
+    print(f"\n[done] outputs in {OUTPUT_DIR}")
 
 
 if __name__ == "__main__":

@@ -116,10 +116,7 @@ def load_telemetry_csv(path, times_s):
 
 def load_gcps_csv(path):
     a = np.genfromtxt(path, delimiter=",", names=True, dtype=None, encoding="utf-8")
-    names = {n.lower(): n for n in a.dtype.names}
-    x = next(names[k] for k in ("x", "easting", "e") if k in names)
-    y = next(names[k] for k in ("y", "northing", "n") if k in names)
-    return np.column_stack([a[x], a[y]]).astype(float)
+    return np.column_stack([a["X"], a["Y"]]).astype(float)
 
 
 def load_pixels_csv(path):
@@ -131,15 +128,3 @@ def save_pixels_csv(path, px):
     rows = [f"GCP{i + 1},{u:.2f},{v:.2f}" for i, (u, v) in enumerate(px)]
     with open(path, "w", encoding="utf-8") as f:
         f.write("id,u,v\n" + "\n".join(rows) + "\n")
-
-
-def write_extents_csv(path, extents):
-    np.savetxt(path, np.column_stack([np.arange(len(extents)), extents]), delimiter=",", comments="",
-               fmt=["%d"] + ["%.4f"] * 4, header="frame,xmin,xmax,ymin,ymax")
-
-
-def write_telemetry_csv(path, times_s, tele):
-    deg = tele.copy()
-    deg[:, 3:] = np.rad2deg(deg[:, 3:])
-    np.savetxt(path, np.column_stack([times_s, deg]), delimiter=",", fmt="%.6f", comments="",
-               header="time_s,X,Y,Z,gp_deg,gr_deg,gy_deg,fp_deg,fr_deg,fy_deg")
